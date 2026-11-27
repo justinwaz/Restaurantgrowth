@@ -1,0 +1,8 @@
+Data,Model,Observations,MAE (percentage points)
+Winsorized,Growth + stock-price change,178,10.062273455835793
+Winsorized,Growth only,178,10.285888150045695
+Winsorized,Growth + CAPEX change,178,10.344344613536819
+Original,Growth only,178,10.388175194565195
+Original,Growth + stock-price change,178,10.389772607849874
+Original,Growth + CAPEX change,178,10.422472187404818
+Original,Repeat current growth,178,16.638399893872716

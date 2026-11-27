@@ -1,0 +1,8 @@
+{
+    "evaluation_observations": 178,
+    "first_target_year": 2022,
+    "last_target_year": 2025,
+    "interval_coverage": 0.9606741573033708,
+    "average_interval_width_pp": 68.72465031052253,
+    "note": "Results from the earlier training-period models, used for model selection. Not an independent test of the final refit."
+}
