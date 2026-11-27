@@ -6,7 +6,7 @@ import streamlit as st
 
 # Import the forecast function from our separate Python file
 from forecast import predict_growth
-
+from public_data import refresh_company
 
 # Set the browser title and use the available page width
 st.set_page_config(
@@ -133,15 +133,53 @@ ticker = st.sidebar.selectbox(
     format_func=lambda symbol: f"{company_names[symbol]} ({symbol})"
 )
 
-# Select the company description and latest annual forecast inputs
 company_info = companies.loc[companies["ticker"] == ticker].iloc[0]
-current = forecasts.loc[forecasts["ticker"] == ticker].iloc[0]
 
-# Select the company's historical revenue records in date order
-company_history = (
-    history.loc[history["ticker"] == ticker]
-    .sort_values("fiscal_period_end")
-)
+# Store successful refreshes separately for each company
+# Session state preserves them when users interact with the app
+if "refreshed_data" not in st.session_state:
+    st.session_state["refreshed_data"] = {}
+
+if st.sidebar.button("Refresh public data", key=f"refresh_{ticker}"):
+    try:
+        with st.spinner("Retrieving annual revenue and stock prices..."):
+            refreshed_history, refreshed_current = refresh_company(
+                ticker=ticker,
+                company=company_info["company"],
+                category=company_info["category"],
+                verified_history=history
+            )
+
+        # Replace displayed inputs only after the full refresh succeeds
+        st.session_state["refreshed_data"][ticker] = {
+            "history": refreshed_history,
+            "current": refreshed_current
+        }
+
+        st.sidebar.success("Public data refreshed.")
+
+    except Exception as error:
+        st.sidebar.error(f"Refresh failed: {error}")
+        st.sidebar.info(
+            "The previously available data remains displayed. "
+            "Check its retrieval timestamp below."
+        )
+
+# Prefer this session's successful refresh; otherwise use saved files
+if ticker in st.session_state["refreshed_data"]:
+    refreshed = st.session_state["refreshed_data"][ticker]
+    company_history = refreshed["history"]
+    current = refreshed["current"]
+    data_status = "Refreshed during this session"
+else:
+    company_history = (
+        history.loc[history["ticker"] == ticker]
+        .sort_values("fiscal_period_end")
+    )
+    current = forecasts.loc[forecasts["ticker"] == ticker].iloc[0]
+    data_status = "Saved public-data snapshot"
+
+st.sidebar.caption(f"Data source status: {data_status}")
 
 st.sidebar.write(f"**Category:** {company_info['category']}")
 st.sidebar.caption(
@@ -177,11 +215,12 @@ with overview:
         f"**Fiscal year ended:** "
         f"{current['fiscal_period_end'].strftime('%B %d, %Y')}"
     )
-
-    # Identify when the saved public data was retrieved
+  
+ # Identify the displayed data's source and retrieval time
     st.caption(
-        f"Public data retrieved: {current['retrieved_at_utc']}. "
-        "This version uses a saved snapshot."
+        f"{data_status}. "
+        f"Retrieved (UTC): {current['retrieved_at_utc']}"
+)
     )
 
     # Use fiscal closing dates on the chart's horizontal axis
@@ -383,8 +422,6 @@ with method:
         "dates."
     )
 
-    # Attribute assistance used in developing the code
     st.caption(
         "Developed by Justin Wang and Chris Xuan. "
-        "Code developed with assistance from OpenAI ChatGPT."
     )
