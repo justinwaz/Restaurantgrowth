@@ -482,189 +482,203 @@ with overview:
             hide_index=True
         )
 
-# TAB 2: Forecast based on the latest annual company inputs
+# TAB 2: Explain the forecast and its uncertainty
 with forecast_tab:
-    st.subheader(
-        f"Forecast for fiscal {int(current['target_year'])}"
-    )
 
-    st.write(
-        f"Inputs: **{current['revenue_growth']:.2%} revenue growth** "
-        f"and **{current['stock_price_change']:.2%} stock-price change**."
-    )
-
-    # Calculate the forecast using saved model parameters
-    # predict_growth also applies the saved predictor limits
+    # Generate the selected company's forecast
     result = predict_growth(
         current["revenue_growth"],
         current["stock_price_change"],
         parameters
     )
 
-    display_forecast(result, float(current["revenue"]))
+    company_name = company_info["company"]
+    input_year = int(current["fiscal_year"])
+    target_year = int(current["target_year"])
 
-    # Compare with the simple assumption that current growth repeats
-    st.write(
-        f"**Repeat-current-growth benchmark:** "
-        f"{current['revenue_growth']:.2%} growth, or "
-        f"${current['benchmark_revenue']:,.0f} revenue."
-    )
+    revenue = float(current["revenue"])
+    growth = result["predicted_growth"]
+    predicted_revenue = revenue * (1 + growth)
+    revenue_change = predicted_revenue - revenue
 
-    st.caption(
-        "This forecasts the fiscal year following the latest annual "
-        "record. That target year may already be underway. Inputs use "
-        "annual reporting periods, not today's stock price."
-    )
+    lower = result["lower_growth"]
+    upper = result["upper_growth"]
 
-# Compare multiple companies using the same forecasting model
-with comparison:
-    st.subheader("Compare restaurant companies")
+    benchmark_growth = float(current["revenue_growth"])
+    benchmark_revenue = revenue * (1 + benchmark_growth)
+    difference_pp = (growth - benchmark_growth) * 100
 
-    selected_tickers = st.multiselect(
-        "Choose two or more companies",
-        options=companies["ticker"].tolist(),
-        default=["MCD", "CMG", "TXRH"],
-        format_func=lambda symbol: (
-            f"{company_names[symbol]} ({symbol})"
-        )
-    )
+    st.subheader(f"{company_name}: fiscal {target_year} forecast")
 
     st.caption(
-        "Uses saved public data or each company's most recent successful "
-        "refresh in this session. Revenue covers the consolidated company."
+        f"Based on fiscal {input_year} annual data. "
+        "The forecast covers the consolidated company."
     )
 
-    if len(selected_tickers) < 2:
-        st.info("Select at least two companies to compare.")
+    # Lead with a plain-language interpretation
+    direction = "increase" if growth >= 0 else "decrease"
 
-    else:
-        comparison_rows = []
+    st.info(
+        f"The model estimates that {company_name}'s annual revenue "
+        f"will {direction} by {abs(growth):.2%}, "
+        f"from ${revenue / 1_000_000_000:.2f} billion "
+        f"to ${predicted_revenue / 1_000_000_000:.2f} billion "
+        f"in fiscal {target_year}. "
+        "This is an estimate, not a guaranteed result."
+    )
 
-        for symbol in selected_tickers:
+    # Put a short explanation directly below each headline number
+    growth_col, revenue_col = st.columns(2)
 
-            # Use refreshed inputs when available
-            refreshed = st.session_state["refreshed_data"].get(symbol)
-
-            if refreshed is not None:
-                inputs = refreshed["current"]
-                source_status = "Refreshed this session"
-            else:
-                inputs = forecasts.loc[
-                    forecasts["ticker"] == symbol
-                ].iloc[0]
-                source_status = "Saved snapshot"
-
-            # Calculate each forecast using the final model
-            prediction = predict_growth(
-                inputs["revenue_growth"],
-                inputs["stock_price_change"],
-                parameters
-            )
-
-            category = companies.loc[
-                companies["ticker"] == symbol, "category"
-            ].iloc[0]
-
-            comparison_rows.append({
-                "Company": company_names[symbol],
-                "Category": category,
-                "Input fiscal year": int(inputs["fiscal_year"]),
-                "Target fiscal year": int(inputs["target_year"]),
-                "Fiscal year ended": pd.Timestamp(
-                    inputs["fiscal_period_end"]
-                ).strftime("%b %d, %Y"),
-                "Annual revenue ($ billions)": (
-                    float(inputs["revenue"]) / 1_000_000_000
-                ),
-                "Current revenue growth": inputs["revenue_growth"],
-                "Stock-price change": inputs["stock_price_change"],
-                "Predicted growth": prediction["predicted_growth"],
-                "Predicted revenue ($ billions)": (
-                    inputs["revenue"]
-                    * (1 + prediction["predicted_growth"])
-                    / 1_000_000_000
-                ),
-                "Lower growth bound": prediction["lower_growth"],
-                "Upper growth bound": prediction["upper_growth"],
-                "Inputs capped": prediction["inputs_capped"],
-                "Data status": source_status,
-                "Retrieved (UTC)": pd.to_datetime(
-                    inputs["retrieved_at_utc"], utc=True
-                ).strftime("%b %d, %Y, %H:%M")
-            })
-
-        comparison_df = pd.DataFrame(comparison_rows)
-
-        # Warn when companies' forecasts refer to different fiscal years
-        if comparison_df["Target fiscal year"].nunique() > 1:
-            st.warning(
-                "These forecasts target different fiscal years. "
-                "Check the target-year column before comparing them."
-            )
-
+    with growth_col:
+        st.metric("Predicted revenue growth", f"{growth:.2%}")
         st.caption(
-            "Even matching fiscal-year labels may cover different dates. "
-            "These are descriptive comparisons, not investment rankings."
+            f"The estimated percentage change in annual revenue "
+            f"from fiscal {input_year} to fiscal {target_year}."
         )
 
-        # Show the principal inputs and forecasts side by side
-        main_columns = [
-            "Company", "Category",
-            "Input fiscal year", "Target fiscal year",
-            "Annual revenue ($ billions)",
-            "Current revenue growth", "Stock-price change",
-            "Predicted growth", "Predicted revenue ($ billions)"
-        ]
-
-        st.dataframe(
-            comparison_df[main_columns].style.format({
-                "Annual revenue ($ billions)": "${:,.2f}",
-                "Current revenue growth": "{:.2%}",
-                "Stock-price change": "{:.2%}",
-                "Predicted growth": "{:.2%}",
-                "Predicted revenue ($ billions)": "${:,.2f}"
-            }),
-            hide_index=True
+    with revenue_col:
+        st.metric(
+            "Predicted annual revenue",
+            f"${predicted_revenue / 1_000_000_000:.2f} billion"
+        )
+        st.caption(
+            f"An estimated ${abs(revenue_change) / 1_000_000:.1f} million "
+            f"{'increase' if revenue_change >= 0 else 'decrease'} "
+            f"from fiscal {input_year}. "
+            "Revenue measures sales, not profit."
         )
 
-        # Separate charts by target year to avoid mixing forecast horizons
-        for target_year, group in comparison_df.groupby("Target fiscal year"):
+    st.divider()
 
-            st.subheader(f"Growth comparison — target fiscal {target_year}")
+    # Explain the two inputs without suggesting they prove causation
+    st.markdown("#### What information drives this forecast?")
 
-            growth_chart = (
-                group.set_index("Company")[
-                    ["Current revenue growth", "Predicted growth"]
-                ] * 100
-            ).rename(columns={
-                "Current revenue growth": "Current growth (%)",
-                "Predicted growth": "Predicted growth (%)"
-            })
+    input_growth_col, input_stock_col = st.columns(2)
 
-            st.bar_chart(growth_chart)
+    with input_growth_col:
+        st.metric(
+            "Recent revenue growth",
+            f"{current['revenue_growth']:.2%}"
+        )
+        st.write(
+            f"How much the company's revenue changed in fiscal "
+            f"{input_year} compared with the previous fiscal year. "
+            "The model uses this as a measure of recent growth."
+        )
 
-        # Keep uncertainty and source details available without crowding the page
-        with st.expander("Prediction intervals and data details"):
-            st.dataframe(
-                comparison_df[
-                    [
-                        "Company", "Target fiscal year",
-                        "Lower growth bound", "Upper growth bound",
-                        "Fiscal year ended", "Inputs capped",
-                        "Data status", "Retrieved (UTC)"
-                    ]
-                ].style.format({
-                    "Lower growth bound": "{:.2%}",
-                    "Upper growth bound": "{:.2%}"
-                }),
-                hide_index=True
+    with input_stock_col:
+        st.metric(
+            "Annual stock-price change",
+            f"{current['stock_price_change']:.2%}"
+        )
+        st.write(
+            "The change in the split-adjusted share price between "
+            "the previous and latest fiscal year-ends, excluding dividends. "
+            "It may reflect investors' expectations about the business."
+        )
+
+    st.caption(
+        "The model combines these inputs using relationships estimated "
+        "from historical restaurant-company data. These relationships "
+        "do not prove that either input causes future revenue growth."
+    )
+
+    # Explain any difference between entered inputs and model inputs
+    if result["inputs_capped"]:
+        st.info(
+            "An unusually high or low input was capped at the model's "
+            "training limits to reduce the influence of extreme values."
+        )
+        st.write({
+            "Revenue growth used": (
+                f"{result['inputs_used']['revenue_growth']:.2%}"
+            ),
+            "Stock-price change used": (
+                f"{result['inputs_used']['stock_price_change']:.2%}"
             )
+        })
 
-            st.caption(
-                "Bounds are model-based 95% prediction intervals from "
-                "a regression trained on winsorized outcomes. "
-                "Future coverage is not guaranteed."
-            )
+    st.divider()
+
+    # Explain uncertainty separately from the point forecast
+    st.markdown("#### How uncertain is the forecast?")
+
+    st.metric(
+        "Model-based 95% prediction interval",
+        f"{lower:.2%} to {upper:.2%}"
+    )
+
+    st.write(
+        "This interval describes uncertainty around an individual "
+        "company's next-year growth. Under the model's assumptions, "
+        "intervals constructed this way aim to contain about 95% "
+        "of future outcomes."
+    )
+
+    st.write(
+        f"Applied to the current revenue base, the bounds correspond to "
+        f"**${revenue * (1 + lower) / 1_000_000_000:.2f} billion "
+        f"to ${revenue * (1 + upper) / 1_000_000_000:.2f} billion** "
+        "in annual revenue."
+    )
+
+    if lower < 0 < upper:
+        st.write(
+            "**Both a revenue decline and an increase fall within this "
+            "range.** The positive or negative point forecast should "
+            "therefore be interpreted cautiously."
+        )
+
+    st.caption(
+        "The model was trained on capped growth outcomes, so this is "
+        "an approximate range for actual growth. The earlier evaluation "
+        f"model covered {evaluation['interval_coverage']:.1%} of observed "
+        "outcomes; that does not guarantee coverage for this final model."
+    )
+
+    if lower < -1:
+        st.warning(
+            "The lower statistical bound implies negative revenue. "
+            "This is a limitation of the linear model, not a realistic "
+            "business outcome."
+        )
+
+    st.divider()
+
+    # Explain the simple alternative alongside the regression forecast
+    st.markdown("#### How does this compare with a simple forecast?")
+
+    st.write(
+        "The **repeat-current-growth benchmark** assumes that next "
+        "year's revenue grows at the same rate as the latest year."
+    )
+
+    benchmark_col, difference_col = st.columns(2)
+
+    with benchmark_col:
+        st.metric("Benchmark growth", f"{benchmark_growth:.2%}")
+        st.caption(
+            f"Equivalent to ${benchmark_revenue / 1_000_000_000:.2f} "
+            "billion in annual revenue."
+        )
+
+    with difference_col:
+        st.metric(
+            "Model minus benchmark",
+            f"{difference_pp:+.2f} percentage points"
+        )
+        st.caption(
+            "A positive value means the model predicts faster growth "
+            "than the benchmark; a negative value means slower growth. "
+            "It does not show which forecast will be correct."
+        )
+
+    st.caption(
+        "The target fiscal year may already be underway. "
+        "These forecasts use annual inputs, not today's stock price "
+        "or the latest quarterly results."
+    )
 # TAB 3: Forecasts under user-selected assumptions
 with scenarios:
     st.subheader("Explore different assumptions")
