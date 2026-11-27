@@ -73,9 +73,11 @@ def display_forecast(result, revenue):
     left.metric("Predicted revenue growth", f"{growth:.2%}")
 
     # Future revenue = current revenue × (1 + predicted growth)
+        # Display headline revenue in billions
     right.metric(
         "Predicted revenue",
-        f"${revenue * (1 + growth):,.0f}"
+        f"${revenue * (1 + growth) / 1_000_000_000:.2f} billion"
+    )
     )
 
     st.write(
@@ -199,55 +201,76 @@ overview, forecast_tab, scenarios, performance_tab, method = st.tabs([
 
 
 # TAB 1: Historical company information
+# TAB 1: Historical company information
 with overview:
     st.subheader(company_info["company"])
 
     left, right = st.columns(2)
-    left.metric("Latest annual revenue", f"${current['revenue']:,.0f}")
+
+    left.metric(
+        "Latest annual revenue",
+        f"${current['revenue'] / 1_000_000_000:.2f} billion"
+    )
+
     right.metric(
         "Annual revenue growth",
         f"{current['revenue_growth']:.2%}"
     )
 
-    # Distinguish the fiscal-year label from its actual closing date
     st.write(
         f"**Fiscal year:** {int(current['fiscal_year'])}  \n"
         f"**Fiscal year ended:** "
         f"{current['fiscal_period_end'].strftime('%B %d, %Y')}"
     )
-  
- # Identify the displayed data's source and retrieval time
+
+    # Convert the saved timestamp into a readable UTC date and time
+    retrieved_time = pd.to_datetime(
+        current["retrieved_at_utc"],
+        utc=True
+    ).strftime("%b %d, %Y, %H:%M UTC")
+
     st.caption(
-        f"{data_status}. "
-        f"Retrieved (UTC): {current['retrieved_at_utc']}"
-    )
-    # Use fiscal closing dates on the chart's horizontal axis
-    chart_data = company_history.set_index(
-        "fiscal_period_end"
-    )[["revenue"]]
-
-    chart_data = chart_data.rename(
-        columns={"revenue": "Revenue ($ billions)"}
+        f"{data_status}. Retrieved: {retrieved_time}"
     )
 
-    # Convert dollars into billions for easier chart reading
-    st.line_chart(chart_data / 1_000_000_000)
+    # Use fiscal-year categories instead of monthly date ticks
+    st.subheader("Annual revenue ($ billions)")
 
-    # Formatting changes the display, not the stored numerical values
+    chart_data = pd.DataFrame({
+        "Fiscal year": (
+            company_history["fiscal_year"].astype(int).astype(str)
+        ),
+        "Revenue ($ billions)": (
+            company_history["revenue"] / 1_000_000_000
+        )
+    }).set_index("Fiscal year")
+
+    st.bar_chart(chart_data)
+
+    # Rename columns for display without changing the underlying dataset
+    history_display = company_history[
+        [
+            "fiscal_year",
+            "revenue",
+            "revenue_growth",
+            "stock_price_change"
+        ]
+    ].rename(columns={
+        "fiscal_year": "Fiscal year",
+        "revenue": "Revenue",
+        "revenue_growth": "Revenue growth",
+        "stock_price_change": "Stock-price change"
+    })
+
     st.dataframe(
-        company_history[
-            [
-                "fiscal_year", "revenue",
-                "revenue_growth", "stock_price_change"
-            ]
-        ].style.format({
-            "revenue": "${:,.0f}",
-            "revenue_growth": "{:.2%}",
-            "stock_price_change": "{:.2%}"
-        }, na_rep="Missing"),
+        history_display.style.format({
+            "Fiscal year": "{:.0f}",
+            "Revenue": "${:,.0f}",
+            "Revenue growth": "{:.2%}",
+            "Stock-price change": "{:.2%}"
+        }, na_rep="—"),
         hide_index=True
     )
-
 
 # TAB 2: Forecast based on the latest annual company inputs
 with forecast_tab:
@@ -367,11 +390,22 @@ with performance_tab:
     # Show whether performance varied across evaluation years
     st.subheader("Performance by target year")
 
+        # Use readable labels in the displayed performance table
+    yearly_display = yearly.rename(columns={
+        "target_year": "Target fiscal year",
+        "observations": "Observations",
+        "model_mae_pp": "Model MAE (percentage points)",
+        "benchmark_mae_pp": "Benchmark MAE (percentage points)",
+        "interval_coverage": "Interval coverage"
+    })
+
     st.dataframe(
-        yearly.style.format({
-            "model_mae_pp": "{:.2f}",
-            "benchmark_mae_pp": "{:.2f}",
-            "interval_coverage": "{:.1%}"
+        yearly_display.style.format({
+            "Target fiscal year": "{:.0f}",
+            "Observations": "{:.0f}",
+            "Model MAE (percentage points)": "{:.2f}",
+            "Benchmark MAE (percentage points)": "{:.2f}",
+            "Interval coverage": "{:.1%}"
         }),
         hide_index=True
     )
