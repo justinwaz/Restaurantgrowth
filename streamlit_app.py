@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-
+import plotly.graph_objects as go
 # Import the forecast function from our separate Python file
 from forecast import predict_growth
 from public_data import refresh_company
@@ -200,77 +200,287 @@ overview, forecast_tab, comparison, scenarios, performance_tab, method = st.tabs
 ])
 
 
-# TAB 1: Historical company information
-# TAB 1: Historical company information
+# TAB 1: Company background and historical revenue
 with overview:
+
+    # Short descriptions provide context for the financial results
+    company_profiles = {
+        "MCD": {
+            "background": (
+                "McDonald's is a global restaurant business known for "
+                "burgers, fries, and breakfast offerings. Its business "
+                "combines franchised restaurants with company-operated locations."
+            ),
+            "context": (
+                "Reported revenue includes franchise-related income and "
+                "company-operated restaurant sales. It is not the total "
+                "sales of all McDonald's restaurants."
+            ),
+            "source": (
+                "https://www.sec.gov/Archives/edgar/data/63908/"
+                "000006390826000035/mcd-20251231.htm"
+            )
+        },
+        "WING": {
+            "background": (
+                "Wingstop specializes in chicken wings, tenders, sandwiches, "
+                "and sides. Its restaurant network operates predominantly "
+                "through franchisees."
+            ),
+            "context": (
+                "Reported revenue includes franchise-related income, "
+                "advertising fees, and company-operated restaurant sales."
+            ),
+            "source": "https://ir.wingstop.com/"
+        },
+        "CMG": {
+            "background": (
+                "Chipotle is a fast-casual restaurant company focused on "
+                "burritos, bowls, tacos, and salads prepared to order."
+            ),
+            "context": (
+                "The forecast covers Chipotle's consolidated company "
+                "revenue, rather than sales at an individual restaurant."
+            ),
+            "source": (
+                "https://www.sec.gov/Archives/edgar/data/1058090/"
+                "000105809026000009/cmg-20251231.htm"
+            )
+        },
+        "SHAK": {
+            "background": (
+                "Shake Shack serves burgers, chicken, fries, and shakes. "
+                "Its business includes company-operated restaurants "
+                "and licensed locations."
+            ),
+            "context": (
+                "Reported revenue combines sales at company-operated "
+                "Shacks with licensing revenue."
+            ),
+            "source": "https://investor.shakeshack.com/overview/"
+        },
+        "SBUX": {
+            "background": (
+                "Starbucks is a global coffee company and retailer, "
+                "offering coffee, other beverages, and food through "
+                "company-operated and licensed coffeehouses."
+            ),
+            "context": (
+                "The forecast covers Starbucks' consolidated revenue. "
+                "Changes in the mix of operated and licensed stores "
+                "can affect reported revenue growth."
+            ),
+            "source": "https://investor.starbucks.com/"
+        },
+        "TXRH": {
+            "background": (
+                "Texas Roadhouse is a restaurant group whose concepts "
+                "include Texas Roadhouse, Bubba's 33, and Jaggers. "
+                "Its namesake brand focuses on steakhouse dining."
+            ),
+            "context": (
+                "Revenue includes the consolidated restaurant group, "
+                "not just the Texas Roadhouse brand."
+            ),
+            "source": "https://www.texasroadhouse.com/our-brands"
+        },
+        "EAT": {
+            "background": (
+                "Brinker International is the restaurant company behind "
+                "Chili's Grill & Bar and Maggiano's Little Italy."
+            ),
+            "context": (
+                "The forecast covers Brinker's consolidated revenue "
+                "across its brands, rather than Chili's alone."
+            ),
+            "source": "https://investors.brinker.com/overview/default.aspx"
+        },
+        "CAKE": {
+            "background": (
+                "The Cheesecake Factory Incorporated is a restaurant "
+                "group that includes its namesake restaurants, North Italia, "
+                "and other concepts including Flower Child."
+            ),
+            "context": (
+                "Revenue covers the consolidated company and its "
+                "restaurant concepts, not just The Cheesecake Factory brand."
+            ),
+            "source": (
+                "https://www.sec.gov/Archives/edgar/data/887596/"
+                "000110465926018643/cake-20251230x10k.htm"
+            )
+        }
+    }
+
+    profile = company_profiles[ticker]
+
     st.subheader(company_info["company"])
+    st.caption(f"{ticker}  •  {company_info['category']}")
 
-    left, right = st.columns(2)
+    # Present the business background separately from the metrics
+    with st.container(border=True):
+        st.markdown("**Company background**")
+        st.write(profile["background"])
+        st.caption(profile["context"])
+        st.markdown(f"[Company source]({profile['source']})")
 
-    left.metric(
-        "Latest annual revenue",
+    # Display the main financial metrics together
+    revenue_col, growth_col, year_col = st.columns(3)
+
+    revenue_col.metric(
+        "Annual revenue",
         f"${current['revenue'] / 1_000_000_000:.2f} billion"
     )
 
-    right.metric(
+    growth_col.metric(
         "Annual revenue growth",
         f"{current['revenue_growth']:.2%}"
     )
 
-    st.write(
-        f"**Fiscal year:** {int(current['fiscal_year'])}  \n"
-        f"**Fiscal year ended:** "
-        f"{current['fiscal_period_end'].strftime('%B %d, %Y')}"
+    year_col.metric(
+        "Fiscal year",
+        str(int(current["fiscal_year"]))
     )
 
-    # Convert the saved timestamp into a readable UTC date and time
     retrieved_time = pd.to_datetime(
-        current["retrieved_at_utc"],
-        utc=True
+        current["retrieved_at_utc"], utc=True
     ).strftime("%b %d, %Y, %H:%M UTC")
 
+    fiscal_end = pd.Timestamp(
+        current["fiscal_period_end"]
+    ).strftime("%b %d, %Y")
+
     st.caption(
-        f"{data_status}. Retrieved: {retrieved_time}"
+        f"Fiscal year ended {fiscal_end}. "
+        f"{data_status}. Retrieved: {retrieved_time}."
     )
 
-    # Use fiscal-year categories instead of monthly date ticks
-    st.subheader("Annual revenue ($ billions)")
+    st.divider()
+    st.subheader("Annual revenue trend")
+    st.caption("Reported company revenue in US dollars.")
 
-    chart_data = pd.DataFrame({
-        "Fiscal year": (
-            company_history["fiscal_year"].astype(int).astype(str)
+    # Create a copy used only for chart formatting
+    chart_data = company_history.sort_values("fiscal_year").copy()
+
+    chart_data["year_label"] = (
+        chart_data["fiscal_year"].astype(int).astype(str)
+    )
+
+    chart_data["revenue_billions"] = (
+        chart_data["revenue"] / 1_000_000_000
+    )
+
+    # Add fiscal closing dates to the hover information
+    chart_data["date_label"] = pd.to_datetime(
+        chart_data["fiscal_period_end"]
+    ).dt.strftime("%b %d, %Y")
+
+    # Emphasize the latest observation with a larger marker
+    marker_sizes = [9] * len(chart_data)
+    marker_sizes[-1] = 13
+
+    fig = go.Figure()
+
+    fig.add_trace(go.Scatter(
+        x=chart_data["year_label"],
+        y=chart_data["revenue_billions"],
+        customdata=chart_data[["date_label"]],
+        mode="lines+markers+text",
+
+        # Keep straight segments between the annual observations
+        line=dict(color="#38BDF8", width=3, shape="linear"),
+
+        marker=dict(
+            size=marker_sizes,
+            color="#38BDF8",
+            line=dict(color="#FFFFFF", width=1)
         ),
-        "Revenue ($ billions)": (
-            company_history["revenue"] / 1_000_000_000
+
+        text=[
+            f"${value:.2f}B"
+            for value in chart_data["revenue_billions"]
+        ],
+        textposition="top center",
+        textfont=dict(size=13),
+        cliponaxis=False,
+
+        hovertemplate=(
+            "<b>Fiscal %{x}</b><br>"
+            "Revenue: $%{y:,.3f} billion<br>"
+            "Year ended: %{customdata[0]}"
+            "<extra></extra>"
         )
-    }).set_index("Fiscal year")
+    ))
 
-    st.bar_chart(chart_data)
-
-    # Rename columns for display without changing the underlying dataset
-    history_display = company_history[
-        [
-            "fiscal_year",
-            "revenue",
-            "revenue_growth",
-            "stock_price_change"
-        ]
-    ].rename(columns={
-        "fiscal_year": "Fiscal year",
-        "revenue": "Revenue",
-        "revenue_growth": "Revenue growth",
-        "stock_price_change": "Stock-price change"
-    })
-
-    st.dataframe(
-        history_display.style.format({
-            "Fiscal year": "{:.0f}",
-            "Revenue": "${:,.0f}",
-            "Revenue growth": "{:.2%}",
-            "Stock-price change": "{:.2%}"
-        }, na_rep="—"),
-        hide_index=True
+    # Use a zero baseline and leave space above the revenue labels
+    upper_limit = max(
+        float(chart_data["revenue_billions"].max()) * 1.20,
+        0.1
     )
+
+    fig.update_layout(
+        height=350,
+        margin=dict(l=20, r=35, t=25, b=20),
+        showlegend=False,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+
+        xaxis=dict(
+            title="Fiscal year",
+            type="category",
+            categoryorder="array",
+            categoryarray=chart_data["year_label"].tolist(),
+            tickangle=0,
+            showgrid=False,
+            fixedrange=True
+        ),
+
+        yaxis=dict(
+            title="Revenue ($ billions)",
+            range=[0, upper_limit],
+            tickprefix="$",
+            ticksuffix="B",
+            gridcolor="rgba(128,128,128,0.18)",
+            zeroline=False,
+            fixedrange=True
+        )
+    )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={"displayModeBar": False}
+    )
+
+    st.caption(
+        "Each point represents one annual observation; "
+        "the connecting lines do not represent monthly data."
+    )
+
+    # Keep the detailed table available without crowding the overview
+    with st.expander("View annual financial data"):
+
+        history_display = company_history[
+            [
+                "fiscal_year", "revenue",
+                "revenue_growth", "stock_price_change"
+            ]
+        ].rename(columns={
+            "fiscal_year": "Fiscal year",
+            "revenue": "Revenue",
+            "revenue_growth": "Revenue growth",
+            "stock_price_change": "Stock-price change"
+        })
+
+        st.dataframe(
+            history_display.style.format({
+                "Fiscal year": "{:.0f}",
+                "Revenue": "${:,.0f}",
+                "Revenue growth": "{:.2%}",
+                "Stock-price change": "{:.2%}"
+            }, na_rep="—"),
+            hide_index=True
+        )
 
 # TAB 2: Forecast based on the latest annual company inputs
 with forecast_tab:
