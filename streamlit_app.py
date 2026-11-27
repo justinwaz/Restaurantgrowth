@@ -220,9 +220,7 @@ with overview:
     st.caption(
         f"{data_status}. "
         f"Retrieved (UTC): {current['retrieved_at_utc']}"
-)
     )
-
     # Use fiscal closing dates on the chart's horizontal axis
     chart_data = company_history.set_index(
         "fiscal_period_end"
