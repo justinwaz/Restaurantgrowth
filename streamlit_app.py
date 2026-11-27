@@ -78,7 +78,6 @@ def display_forecast(result, revenue):
         "Predicted revenue",
         f"${revenue * (1 + growth) / 1_000_000_000:.2f} billion"
     )
-    )
 
     st.write(
         f"**Model-based 95% prediction interval:** "
