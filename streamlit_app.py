@@ -1392,48 +1392,356 @@ with performance_tab:
         f"({easiest['model_mae_pp']:.2f} points)**."
     )
 
-# TAB 5: Explain the method, data sources, and limitations
+# Explain the model, data preparation, and limitations
 with method:
     st.subheader("How the model works")
 
     st.write(
-        "The model is an ordinary least-squares regression using current "
-        "revenue growth and annual stock-price change to predict "
-        "next-year revenue growth."
+        "This app estimates a restaurant company's next-fiscal-year "
+        "revenue growth using its recent revenue growth and annual "
+        "stock-price change. The predicted growth rate is then applied "
+        "to current annual revenue to estimate next-year revenue."
     )
 
-    st.write(
-        "Predictors and the training outcome were winsorized at the "
-        "1st and 99th percentiles. Evaluation used unchanged actual "
-        "outcomes. The selected approach was then refitted using all "
-        "complete historical observations."
-    )
+    with st.expander("1. What does the model predict?", expanded=True):
+        st.write(
+            "**The outcome is next-year revenue growth:** the percentage "
+            "change between current-year and following-year revenue."
+        )
 
-    # Read sample counts from the model file instead of hardcoding them
-    st.write(
-        f"**Final training sample:** "
-        f"{parameters['training_observations']:,} observations across "
-        f"{parameters['training_companies']} companies."
-    )
+        st.latex(
+            r"g_{t+1} = \frac{Revenue_{t+1}}{Revenue_t} - 1"
+        )
 
-    st.write(
-        "**Sources:** WRDS/Compustat for historical model training; "
-        "Yahoo Finance through yfinance for public app inputs; company "
-        "filings and earnings releases for fiscal closing dates."
-    )
+        st.write(
+            "For example, if revenue increases from $100 million to "
+            "$110 million, next-year revenue growth is 10%."
+        )
 
-    st.write(
-        "**Limitations:** Limited predictors, changing business conditions, "
-        "acquisitions, and differences in franchise structures can affect "
-        "accuracy. Restaurant categories are descriptive; all companies "
-        "use the same pooled model."
-    )
+        st.write(
+            "Forecasts cover the reporting company's consolidated "
+            "revenue. For companies with multiple restaurant brands, "
+            "the forecast includes the combined business rather than "
+            "an individual brand."
+        )
 
-    st.write(
-        "**Timing:** Evaluation uses fiscal-year groups and current data "
-        "snapshots, not a reconstruction of exact historical publication "
-        "dates."
-    )
+        st.caption(
+            "Revenue is not profit. For franchised businesses, reported "
+            "corporate revenue also differs from total sales across "
+            "all franchised and company-operated restaurants."
+        )
+
+    with st.expander("2. Which inputs does it use?"):
+        st.markdown("**Current revenue growth**")
+
+        st.write(
+            "The change in revenue from the previous fiscal year to "
+            "the current fiscal year. This measures recent growth "
+            "and tests whether that growth tends to persist."
+        )
+
+        st.latex(
+            r"g_t = \frac{Revenue_t}{Revenue_{t-1}} - 1"
+        )
+
+        st.markdown("**Annual stock-price change**")
+
+        st.write(
+            "The change in the split-adjusted stock price between "
+            "consecutive fiscal year-ends, excluding dividends. "
+            "Stock prices may contain information about investors' "
+            "expectations for future business performance."
+        )
+
+        st.latex(
+            r"r_t = \frac{Price_t}{Price_{t-1}} - 1"
+        )
+
+        st.write(
+            "For public app inputs, we use the last available closing "
+            "price on or before the verified fiscal closing date, "
+            "within a seven-day window."
+        )
+
+        st.markdown("**Why not include CAPEX change?**")
+
+        st.write(
+            "We also tested the change in capital expenditures divided "
+            "by assets. The tested CAPEX specification did not improve "
+            "evaluation accuracy over the selected growth + stock-price "
+            "model, so it was not retained."
+        )
+
+        st.caption(
+            "These predictors capture historical associations. "
+            "They do not establish that stock-price changes or past "
+            "revenue growth cause future growth."
+        )
+
+    with st.expander("3. How were the coefficients estimated?"):
+        st.write(
+            "We used ordinary least squares (OLS), which chooses "
+            "coefficients to minimize the sum of squared differences "
+            "between predicted and observed training outcomes."
+        )
+
+        st.latex(
+            r"\widehat{g}_{t+1}"
+            r" = \beta_0 + \beta_1 g_t + \beta_2 r_t"
+        )
+
+        st.write(
+            "The intercept provides a baseline prediction. The other "
+            "coefficients determine how the prediction changes as "
+            "each input changes, holding the other input constant."
+        )
+
+        # Read the actual saved coefficients rather than rounded examples
+        coefficient_lookup = dict(zip(
+            parameters["feature_order"],
+            parameters["coefficients"]
+        ))
+
+        coefficient_display = pd.DataFrame({
+            "Model term": [
+                "Intercept",
+                "Current revenue growth",
+                "Stock-price change"
+            ],
+            "Coefficient": [
+                coefficient_lookup["Intercept"],
+                coefficient_lookup["revenue_growth"],
+                coefficient_lookup["stock_price_change"]
+            ]
+        })
+
+        st.dataframe(
+            coefficient_display.style.format({
+                "Coefficient": "{:.4f}"
+            }),
+            hide_index=True
+        )
+
+        st.caption(
+            "Growth inputs are stored as decimals: 0.10 represents 10%. "
+            "The model applies the saved input limits before calculating "
+            "predictions."
+        )
+
+        st.write(
+            "The same coefficients are used for every selectable company. "
+            "Restaurant categories provide context; they are not separate "
+            "models or additional predictors."
+        )
+
+    with st.expander("4. How was the historical data prepared?"):
+        st.write(
+            "The starting WRDS/Compustat download contained "
+            "**1,715 annual observations across 176 companies**, "
+            "selected using restaurant industry code SIC 5812."
+        )
+
+        st.write(
+            "We retained historical records from both active and inactive "
+            "companies. We excluded Restaurant Brands International LP "
+            "and retained Restaurant Brands International Inc. to avoid "
+            "giving overlapping financial results additional weight."
+        )
+
+        st.write(
+            "Records were ordered by company and fiscal year. Growth "
+            "was calculated only across consecutive fiscal years with "
+            "valid revenue or price denominators. Infinite values were "
+            "treated as missing."
+        )
+
+        st.write(
+            "The initial model comparisons used observations with all "
+            "candidate variables available, ensuring that each approach "
+            "was compared on the same company-year examples."
+        )
+
+        st.write(
+            "The final model required only revenue growth, stock-price "
+            "change, and a known following-year growth outcome. "
+            "It therefore did not require CAPEX data."
+        )
+
+        st.write(
+            f"**Final training sample:** "
+            f"{parameters['training_observations']:,} observations "
+            f"across {parameters['training_companies']} companies."
+        )
+
+        st.caption(
+            "One observation represents one company-year. "
+            "A company can contribute multiple years of data. "
+            "SIC selection defines the initial sample but does not "
+            "guarantee identical business activities across all years."
+        )
+
+    with st.expander("5. Why did we use winsorization?"):
+        st.write(
+            "Growth percentages can become extremely large when revenue "
+            "starts from a very small amount. Such observations can "
+            "strongly influence an OLS regression."
+        )
+
+        st.write(
+            "Winsorization replaces values below a variable's 1st "
+            "percentile with that lower limit and values above its "
+            "99th percentile with that upper limit. It keeps the rows "
+            "while limiting the influence of extreme values."
+        )
+
+        st.write(
+            "**During model evaluation:** Limits were calculated using "
+            "training data only. We capped the training predictors and "
+            "training outcome, then applied the same predictor limits "
+            "to evaluation inputs."
+        )
+
+        st.write(
+            "**Actual evaluation outcomes were not capped.** "
+            "Prediction errors were measured against what actually "
+            "happened, including extreme growth."
+        )
+
+        st.write(
+            "**For the final app model:** Limits were recalculated using "
+            "the full final training sample. New inputs are capped at "
+            "those saved predictor limits."
+        )
+
+        st.caption(
+            "Winsorizing the training outcome means the model learns "
+            "a capped version of growth. This can reduce sensitivity "
+            "to extremes but may understate unusually large outcomes."
+        )
+
+    with st.expander("6. How did we choose and evaluate the model?"):
+        st.write(
+            "**Training outcome years: 2004–2021.** "
+            "The initial regressions used 962 company-year observations."
+        )
+
+        st.write(
+            "**Evaluation outcome years: 2022–2025.** "
+            "We compared predictions with unchanged actual outcomes "
+            "for 178 observations across 53 companies."
+        )
+
+        st.write(
+            "We compared growth-only, growth + CAPEX change, and "
+            "growth + stock-price change regressions using original "
+            "and winsorized data."
+        )
+
+        st.write(
+            "We also compared them with a benchmark that repeats "
+            "current revenue growth, including an additional version "
+            "that repeats capped current growth."
+        )
+
+        st.write(
+            "**Mean absolute error (MAE)** measures the average "
+            "absolute difference between predicted and actual growth. "
+            "For example, predicting 6% when actual growth is 10% "
+            "produces an error of 4 percentage points."
+        )
+
+        st.write(
+            "The winsorized growth + stock-price model had the lowest "
+            "MAE among the initial six regression candidates. "
+            "The selected approach was then refitted using all complete "
+            "historical observations for the app."
+        )
+
+        st.caption(
+            "Because evaluation results informed model selection, "
+            "they are development results rather than an independent "
+            "final test of the refitted app model."
+        )
+
+    with st.expander("7. What do the prediction intervals mean?"):
+        st.write(
+            "The point forecast is a single estimated growth rate. "
+            "The prediction interval adds a range reflecting uncertainty "
+            "about an individual company's future outcome."
+        )
+
+        st.write(
+            "Our OLS calculation includes estimated coefficient "
+            "uncertainty and residual variation—the differences between "
+            "historical outcomes and fitted predictions."
+        )
+
+        st.write(
+            "If the interval extends below and above 0%, both a revenue "
+            "decline and an increase fall within the predicted range. "
+            "This is not a hypothesis test of whether a predictor's "
+            "coefficient equals zero."
+        )
+
+        st.write(
+            "The intervals are nominal 95% model-based ranges. "
+            "Their interpretation depends on the regression assumptions, "
+            "and the model was trained on winsorized outcomes."
+        )
+
+        st.write(
+            "Repeated observations from the same companies, changing "
+            "conditions, and extreme outcomes can affect coverage. "
+            "Historical coverage is reported in the Model performance "
+            "tab, but it does not guarantee future coverage."
+        )
+
+    with st.expander("8. Where do the app's inputs come from?"):
+        st.write(
+            "- **WRDS/Compustat:** Historical financial and stock-price "
+            "data used to train and evaluate the models.\n"
+            "- **Yahoo Finance through yfinance:** Public annual revenue "
+            "and historical stock prices used by the app.\n"
+            "- **Company filings and earnings releases:** Verification "
+            "of actual fiscal closing dates."
+        )
+
+        st.write(
+            "The app initially loads saved public-data snapshots. "
+            "The refresh button retrieves available public data again "
+            "and updates the current session after a successful refresh."
+        )
+
+        st.write(
+            "If a newly returned annual period does not have a verified "
+            "fiscal closing date in our reference data, refreshing stops "
+            "until that date is checked and added."
+        )
+
+        st.caption(
+            "Refreshing does not retrain the model or convert it into "
+            "a forecast based on today's stock price. It continues to "
+            "use annual inputs aligned with fiscal reporting periods."
+        )
+
+    with st.expander("9. What are the main limitations?"):
+        st.write(
+            "- **Limited inputs:** The model does not directly include "
+            "restaurant openings, same-store sales, pricing changes, "
+            "or consumer demand.\n"
+            "- **Different business models:** Franchised chains and "
+            "company-operated restaurants report revenue differently.\n"
+            "- **Business changes:** Acquisitions, disposals, and "
+            "refranchising can change reported revenue independently "
+            "of underlying customer demand.\n"
+            "- **Timing:** Evaluation uses fiscal-year groups and "
+            "current snapshots, not exact historical filing dates or "
+            "the data versions available at those dates.\n"
+            "- **Wide uncertainty:** A useful average forecast can still "
+            "be inaccurate for a particular company or year.\n"
+            "- **Sample scope:** Results from publicly traded restaurant "
+            "companies may not apply to small private restaurants."
+        )
 
     st.caption(
         "Developed by Justin Wang and Chris Xuan. "
