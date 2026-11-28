@@ -1129,62 +1129,268 @@ with scenarios:
 
 
 # TAB 4: Results from the earlier historical evaluation
+# Explain historical accuracy and uncertainty
 with performance_tab:
-    st.subheader("Historical model comparison")
+    st.subheader("How well does the model predict revenue growth?")
 
-    # These results belong to the earlier models, not the final refit
     st.write(
-        "Models were trained using outcomes through 2021 and compared "
-        "using outcomes from 2022–2025. These results informed model "
-        "selection; they are not an independent test of the final refit."
+        "We compared several forecasting approaches using the same "
+        "historical company-year observations. This helps us assess "
+        "whether the regression adds value beyond a simple forecast."
     )
 
-    # Show all candidate models and the benchmark together
-    st.dataframe(performance.round(2), hide_index=True)
+    # Read the selected model's result from the saved comparison table
+    mae_column = "MAE (percentage points)"
 
-    left, right = st.columns(2)
+    selected_result = performance.loc[
+        (performance["Data"] == "Winsorized")
+        & (performance["Model"] == "Growth + stock-price change")
+    ].iloc[0]
 
-    # Coverage measures how often actual growth fell inside the interval
-    left.metric(
-        "Observed interval coverage",
-        f"{evaluation['interval_coverage']:.1%}"
+    selected_mae = float(selected_result[mae_column])
+    evaluation_count = int(selected_result["Observations"])
+
+    st.info(
+        f"The selected growth + stock-price model missed actual growth "
+        f"by an average of {selected_mae:.2f} percentage points across "
+        f"{evaluation_count} historical company-year observations."
     )
 
-    # Width shows how broad those intervals were on average
-    right.metric(
-        "Average interval width",
-        f"{evaluation['average_interval_width_pp']:.2f} percentage points"
+    # Explain the evaluation process before showing the results
+    with st.expander("How did we evaluate the models?", expanded=True):
+        st.write(
+            "**Training:** Models learned relationships using historical "
+            "growth outcomes through 2021."
+        )
+
+        st.write(
+            "**Evaluation:** We used those fitted models to predict "
+            "growth outcomes from 2022–2025, then compared predictions "
+            "with actual growth."
+        )
+
+        st.write(
+            "**Final app model:** After choosing an approach, we "
+            "retrained it using all complete historical observations."
+        )
+
+        st.caption(
+            "The results below helped select the model. They are not "
+            "an independent test of the final model used in the Forecast tab. "
+            "Evaluation uses fiscal-year groups rather than exact "
+            "historical financial-report publication dates."
+        )
+
+    st.markdown("#### Understanding prediction error")
+
+    st.write(
+        "**MAE means mean absolute error:** the average distance between "
+        "predicted and actual growth, ignoring whether the model "
+        "predicted too high or too low. Lower is better."
+    )
+
+    st.write(
+        "**Example:** If predicted growth is 6% and actual growth is 10%, "
+        "the absolute error is **4 percentage points**."
     )
 
     st.caption(
-        "Lower MAE means smaller average prediction errors. "
-        "Wide intervals can achieve high coverage while remaining "
-        "imprecise for individual companies."
+        f"An MAE of {selected_mae:.2f} points is not an accuracy percentage "
+        "or a maximum error. Individual forecasts can miss by more or less."
     )
 
-    # Show whether performance varied across evaluation years
-    st.subheader("Performance by target year")
+    st.divider()
+    st.markdown("#### Which forecasting approach performed best?")
 
-        # Use readable labels in the displayed performance table
+    # Present readable column names while preserving the original data
+    performance_display = (
+        performance.sort_values(mae_column)
+        .rename(columns={
+            "Data": "Data treatment",
+            "Model": "Forecasting approach",
+            "Observations": "Company-year observations",
+            mae_column: "Average error (percentage points)"
+        })
+    )
+
+    st.dataframe(
+        performance_display.style.format({
+            "Company-year observations": "{:.0f}",
+            "Average error (percentage points)": "{:.2f}"
+        }),
+        hide_index=True
+    )
+
+    with st.expander("What do the approaches and data labels mean?"):
+        st.write(
+            "- **Growth only:** A regression using current revenue growth.\n"
+            "- **Growth + stock-price change:** Adds annual share-price "
+            "change as a predictor.\n"
+            "- **Growth + CAPEX change:** Adds the change in capital "
+            "expenditure relative to assets.\n"
+            "- **Repeat current growth:** A simple benchmark that assumes "
+            "next year's growth equals this year's."
+        )
+
+        st.write(
+            "**Original:** Uses the uncapped values in the prepared sample."
+        )
+
+        st.write(
+            "**Winsorized regressions:** Cap extreme predictor values and "
+            "training outcomes at the training sample's 1st and 99th "
+            "percentiles. Evaluation predictors use those same limits."
+        )
+
+        st.write(
+            "**Winsorized benchmark:** Repeats capped current growth. "
+            "It does not estimate regression coefficients."
+        )
+
+        st.caption(
+            "Actual evaluation outcomes remain uncapped for every approach."
+        )
+
+    # Compare the selected regression with each available benchmark
+    benchmarks = performance.loc[
+        performance["Model"] == "Repeat current growth"
+    ]
+
+    for _, benchmark in benchmarks.iterrows():
+        benchmark_mae = float(benchmark[mae_column])
+
+        if benchmark_mae > 0:
+            reduction = (
+                (benchmark_mae - selected_mae) / benchmark_mae * 100
+            )
+
+            if reduction >= 0:
+                st.write(
+                    f"Compared with the **{benchmark['Data'].lower()} "
+                    f"benchmark**, the selected model's average error "
+                    f"was **{reduction:.1f}% lower** "
+                    f"({selected_mae:.2f} versus {benchmark_mae:.2f} points)."
+                )
+            else:
+                st.write(
+                    f"Compared with the **{benchmark['Data'].lower()} "
+                    f"benchmark**, the selected model's average error "
+                    f"was **{abs(reduction):.1f}% higher**."
+                )
+
+    # Show how much the stock-price variable added beyond growth alone
+    growth_only = performance.loc[
+        (performance["Data"] == "Winsorized")
+        & (performance["Model"] == "Growth only")
+    ]
+
+    if not growth_only.empty:
+        improvement = (
+            float(growth_only.iloc[0][mae_column]) - selected_mae
+        )
+
+        st.caption(
+            f"Adding stock-price change reduced MAE by "
+            f"{improvement:.2f} percentage points compared with the "
+            "winsorized growth-only regression. This is a modest "
+            "observed improvement, not proof of statistical significance."
+        )
+
+    st.divider()
+    st.markdown("#### How useful are the uncertainty ranges?")
+
+    coverage = float(evaluation["interval_coverage"])
+    width = float(evaluation["average_interval_width_pp"])
+
+    coverage_col, width_col = st.columns(2)
+
+    with coverage_col:
+        st.metric(
+            "Actual outcomes inside the intervals",
+            f"{coverage:.1%}"
+        )
+
+        st.write(
+            "The share of actual growth outcomes that fell between "
+            "the earlier model's lower and upper prediction bounds. "
+            "The nominal coverage target was 95%."
+        )
+
+    with width_col:
+        st.metric(
+            "Average interval width",
+            f"{width:.2f} percentage points"
+        )
+
+        st.write(
+            "The average distance between the lower and upper bounds. "
+            "For example, a range from −30% to +40% is 70 percentage "
+            "points wide."
+        )
+
+    st.warning(
+        "Coverage was close to 95%, but the intervals were wide. "
+        "The model can improve average prediction accuracy while "
+        "remaining uncertain about an individual company's outcome."
+    )
+
+    st.caption(
+        "These coverage results belong to the earlier evaluation model. "
+        "They do not guarantee future coverage for the final refitted model."
+    )
+
+    st.divider()
+    st.markdown("#### Was performance consistent across years?")
+
+    st.write(
+        "This table separates the results by the fiscal year being "
+        "predicted. It shows whether the overall average hides "
+        "particularly difficult years."
+    )
+
+    # Identify the benchmark explicitly: these yearly values are uncapped
     yearly_display = yearly.rename(columns={
         "target_year": "Target fiscal year",
-        "observations": "Observations",
-        "model_mae_pp": "Model MAE (percentage points)",
-        "benchmark_mae_pp": "Benchmark MAE (percentage points)",
+        "observations": "Company-year observations",
+        "model_mae_pp": "Model MAE",
+        "benchmark_mae_pp": "Original benchmark MAE",
         "interval_coverage": "Interval coverage"
     })
 
     st.dataframe(
         yearly_display.style.format({
             "Target fiscal year": "{:.0f}",
-            "Observations": "{:.0f}",
-            "Model MAE (percentage points)": "{:.2f}",
-            "Benchmark MAE (percentage points)": "{:.2f}",
+            "Company-year observations": "{:.0f}",
+            "Model MAE": "{:.2f}",
+            "Original benchmark MAE": "{:.2f}",
             "Interval coverage": "{:.1%}"
         }),
         hide_index=True
     )
 
+    st.caption(
+        "Both MAE columns are measured in percentage points. "
+        "The yearly benchmark uses uncapped current growth."
+    )
+
+    # Generate the interpretation from the saved yearly results
+    years_better = int(
+        (yearly["model_mae_pp"] < yearly["benchmark_mae_pp"]).sum()
+    )
+
+    hardest = yearly.loc[yearly["model_mae_pp"].idxmax()]
+    easiest = yearly.loc[yearly["model_mae_pp"].idxmin()]
+
+    st.write(
+        f"The model beat the original benchmark in "
+        f"**{years_better} of {len(yearly)} evaluation years**. "
+        f"Its largest average error occurred in "
+        f"**{int(hardest['target_year'])} "
+        f"({hardest['model_mae_pp']:.2f} points)**, "
+        f"and its smallest in "
+        f"**{int(easiest['target_year'])} "
+        f"({easiest['model_mae_pp']:.2f} points)**."
+    )
 
 # TAB 5: Explain the method, data sources, and limitations
 with method:
