@@ -679,6 +679,153 @@ with forecast_tab:
         "These forecasts use annual inputs, not today's stock price "
         "or the latest quarterly results."
     )
+#Tab 2.5
+# Company comparison tab
+with comparison:
+    st.subheader("Compare restaurant companies")
+
+    selected_tickers = st.multiselect(
+        "Choose two or more companies",
+        options=companies["ticker"].tolist(),
+        default=["MCD", "CMG", "TXRH"],
+        format_func=lambda symbol: (
+            f"{company_names[symbol]} ({symbol})"
+        )
+    )
+
+    st.caption(
+        "Compare consolidated company revenue and growth forecasts. "
+        "Each company uses its latest available annual inputs."
+    )
+
+    if len(selected_tickers) < 2:
+        st.info("Select at least two companies.")
+
+    else:
+        comparison_rows = []
+
+        for symbol in selected_tickers:
+
+            # Use a successful refresh when available
+            refreshed = st.session_state.get(
+                "refreshed_data", {}
+            ).get(symbol)
+
+            if refreshed is not None:
+                inputs = refreshed["current"]
+                source_status = "Refreshed this session"
+            else:
+                inputs = forecasts.loc[
+                    forecasts["ticker"] == symbol
+                ].iloc[0]
+                source_status = "Saved snapshot"
+
+            # Calculate the forecast using the same final model
+            prediction = predict_growth(
+                inputs["revenue_growth"],
+                inputs["stock_price_change"],
+                parameters
+            )
+
+            category = companies.loc[
+                companies["ticker"] == symbol, "category"
+            ].iloc[0]
+
+            comparison_rows.append({
+                "Company": company_names[symbol],
+                "Category": category,
+                "Target fiscal year": int(inputs["target_year"]),
+                "Annual revenue ($ billions)": (
+                    float(inputs["revenue"]) / 1_000_000_000
+                ),
+                "Current growth": float(inputs["revenue_growth"]),
+                "Predicted growth": prediction["predicted_growth"],
+                "Predicted revenue ($ billions)": (
+                    float(inputs["revenue"])
+                    * (1 + prediction["predicted_growth"])
+                    / 1_000_000_000
+                ),
+                "Lower growth bound": prediction["lower_growth"],
+                "Upper growth bound": prediction["upper_growth"],
+                "Input fiscal year ended": pd.Timestamp(
+                    inputs["fiscal_period_end"]
+                ).strftime("%b %d, %Y"),
+                "Inputs capped": prediction["inputs_capped"],
+                "Data status": source_status
+            })
+
+        comparison_df = pd.DataFrame(comparison_rows)
+
+        # Flag comparisons that use different forecast years
+        if comparison_df["Target fiscal year"].nunique() > 1:
+            st.warning(
+                "These companies have different target fiscal years. "
+                "Their forecasts are grouped by year below."
+            )
+
+        st.dataframe(
+            comparison_df[
+                [
+                    "Company", "Category", "Target fiscal year",
+                    "Annual revenue ($ billions)",
+                    "Current growth", "Predicted growth",
+                    "Predicted revenue ($ billions)"
+                ]
+            ].style.format({
+                "Annual revenue ($ billions)": "${:,.2f}",
+                "Current growth": "{:.2%}",
+                "Predicted growth": "{:.2%}",
+                "Predicted revenue ($ billions)": "${:,.2f}"
+            }),
+            hide_index=True
+        )
+
+        # Compare current and predicted growth within each target year
+        for target_year, group in comparison_df.groupby(
+            "Target fiscal year"
+        ):
+            st.markdown(
+                f"#### Growth comparison — fiscal {target_year}"
+            )
+
+            chart_data = (
+                group.set_index("Company")[
+                    ["Current growth", "Predicted growth"]
+                ] * 100
+            ).rename(columns={
+                "Current growth": "Current growth (%)",
+                "Predicted growth": "Predicted growth (%)"
+            })
+
+            st.bar_chart(chart_data)
+
+        st.caption(
+            "Higher predicted growth does not necessarily mean a better "
+            "investment. Companies differ in size, business model, and "
+            "fiscal closing dates."
+        )
+
+        with st.expander("Prediction intervals and data details"):
+            st.dataframe(
+                comparison_df[
+                    [
+                        "Company", "Target fiscal year",
+                        "Lower growth bound", "Upper growth bound",
+                        "Input fiscal year ended",
+                        "Inputs capped", "Data status"
+                    ]
+                ].style.format({
+                    "Lower growth bound": "{:.2%}",
+                    "Upper growth bound": "{:.2%}"
+                }),
+                hide_index=True
+            )
+
+            st.caption(
+                "These are model-based 95% prediction intervals from "
+                "a regression trained on winsorized outcomes. "
+                "Future coverage is not guaranteed."
+            )
 # TAB 3: Forecasts under user-selected assumptions
 with scenarios:
     st.subheader("Explore different assumptions")
