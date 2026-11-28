@@ -894,6 +894,33 @@ with comparison:
                 "Bars show point estimates, not uncertainty ranges. "
                 "Prediction intervals are available below."
             )
+                    # Show uncertainty ranges and the data used for each company
+        with st.expander("Prediction intervals and data details"):
+            st.dataframe(
+                comparison_df[
+                    [
+                        "Company",
+                        "Target fiscal year",
+                        "Lower growth bound",
+                        "Upper growth bound",
+                        "Input fiscal year ended",
+                        "Inputs capped",
+                        "Data status"
+                    ]
+                ].style.format({
+                    "Lower growth bound": "{:.2%}",
+                    "Upper growth bound": "{:.2%}"
+                }),
+                hide_index=True
+            )
+
+            st.caption(
+                "Lower and upper bounds form the model-based 95% "
+                "prediction interval for next-year revenue growth. "
+                "Wider intervals indicate greater uncertainty. "
+                "The model was trained on winsorized outcomes, "
+                "so future coverage is not guaranteed."
+            )
 # TAB 3: Forecasts under user-selected assumptions
 with scenarios:
     st.subheader("Explore different assumptions")
