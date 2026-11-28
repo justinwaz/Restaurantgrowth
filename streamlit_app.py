@@ -191,13 +191,13 @@ st.sidebar.caption(
 
 # Organize the app into six tabs
 overview, forecast_tab, historical_tab, comparison, scenarios, performance_tab, method = st.tabs([
-    "Company overview",
-    "Forecast",
-    "Historical forecast check",
-    "Company comparison",
-    "Scenarios",
-    "Model performance",
-    "Method & sources"
+     "🍽️ Company overview",
+    "📈 Forecast",
+    "🔎 Historical forecast check",
+    "⚖️ Company comparison",
+    "🎛️ Scenarios",
+    "📊 Model performance",
+    "📚 Method & sources"
 ])
 
 
