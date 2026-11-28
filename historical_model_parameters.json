@@ -1,0 +1,40 @@
+{
+    "feature_order": [
+        "Intercept",
+        "revenue_growth",
+        "stock_price_change"
+    ],
+    "coefficients": [
+        0.029148902273234623,
+        0.3133809501173062,
+        0.04078171718175267
+    ],
+    "covariance_matrix": [
+        [
+            3.590619097835685e-05,
+            -4.232131577669719e-05,
+            -1.0617704813581403e-05
+        ],
+        [
+            -4.232131577669719e-05,
+            0.0006266556015780874,
+            -1.84039890466587e-05
+        ],
+        [
+            -1.0617704813581403e-05,
+            -1.84039890466587e-05,
+            0.00010936853319640169
+        ]
+    ],
+    "residual_variance": 0.030548677872061968,
+    "degrees_of_freedom": 959.0,
+    "predictor_lower_limits": {
+        "revenue_growth": -0.434753474307606,
+        "stock_price_change": -0.8536997216613
+    },
+    "predictor_upper_limits": {
+        "revenue_growth": 1.385577448184275,
+        "stock_price_change": 2.702167455876022
+    },
+    "last_training_target_year": 2021
+}
