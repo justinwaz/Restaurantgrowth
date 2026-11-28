@@ -780,7 +780,7 @@ with comparison:
             hide_index=True
         )
 
-        # Compare current and predicted growth within each target year
+                # Compare growth rates side by side, rather than adding them
         for target_year, group in comparison_df.groupby(
             "Target fiscal year"
         ):
@@ -788,43 +788,111 @@ with comparison:
                 f"#### Growth comparison — fiscal {target_year}"
             )
 
-            chart_data = (
-                group.set_index("Company")[
-                    ["Current growth", "Predicted growth"]
-                ] * 100
-            ).rename(columns={
-                "Current growth": "Current growth (%)",
-                "Predicted growth": "Predicted growth (%)"
-            })
+            st.caption(
+                "Compare the latest observed annual growth with "
+                "the model's forecast for the following fiscal year."
+            )
 
-            st.bar_chart(chart_data)
+            fig = go.Figure()
 
-        st.caption(
-            "Higher predicted growth does not necessarily mean a better "
-            "investment. Companies differ in size, business model, and "
-            "fiscal closing dates."
-        )
+            # Latest observed revenue growth
+            fig.add_trace(go.Bar(
+                name="Latest actual growth",
+                y=group["Company"],
+                x=group["Current growth"] * 100,
+                orientation="h",
+                marker_color="#94A3B8",
+                text=[
+                    f"{value:.2%}"
+                    for value in group["Current growth"]
+                ],
+                textposition="outside",
+                cliponaxis=False,
+                hovertemplate=(
+                    "<b>%{y}</b><br>"
+                    "Latest actual growth: %{x:.2f}%"
+                    "<extra></extra>"
+                )
+            ))
 
-        with st.expander("Prediction intervals and data details"):
-            st.dataframe(
-                comparison_df[
-                    [
-                        "Company", "Target fiscal year",
-                        "Lower growth bound", "Upper growth bound",
-                        "Input fiscal year ended",
-                        "Inputs capped", "Data status"
-                    ]
-                ].style.format({
-                    "Lower growth bound": "{:.2%}",
-                    "Upper growth bound": "{:.2%}"
-                }),
-                hide_index=True
+            # Model forecast for the next fiscal year
+            fig.add_trace(go.Bar(
+                name="Predicted growth",
+                y=group["Company"],
+                x=group["Predicted growth"] * 100,
+                orientation="h",
+                marker_color="#38BDF8",
+                text=[
+                    f"{value:.2%}"
+                    for value in group["Predicted growth"]
+                ],
+                textposition="outside",
+                cliponaxis=False,
+                hovertemplate=(
+                    "<b>%{y}</b><br>"
+                    "Predicted growth: %{x:.2f}%"
+                    "<extra></extra>"
+                )
+            ))
+
+            # Leave room for labels, including negative growth values
+            all_values = pd.concat([
+                group["Current growth"],
+                group["Predicted growth"]
+            ]) * 100
+
+            low = min(0.0, float(all_values.min()))
+            high = max(0.0, float(all_values.max()))
+            padding = max((high - low) * 0.20, 1.0)
+
+            fig.update_layout(
+                barmode="group",
+                height=max(300, len(group) * 100 + 100),
+                margin=dict(l=15, r=65, t=55, b=35),
+                bargap=0.30,
+                bargroupgap=0.12,
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)",
+
+                legend=dict(
+                    orientation="h",
+                    yanchor="bottom",
+                    y=1.05,
+                    xanchor="left",
+                    x=0
+                ),
+
+                xaxis=dict(
+                    title="Annual revenue growth (%)",
+                    ticksuffix="%",
+                    range=[
+                        low - padding if low < 0 else 0,
+                        high + padding
+                    ],
+                    gridcolor="rgba(128,128,128,0.18)",
+                    zeroline=True,
+                    zerolinecolor="#94A3B8",
+                    fixedrange=True
+                ),
+
+                yaxis=dict(
+                    title=None,
+                    autorange="reversed",
+                    showgrid=False,
+                    fixedrange=True
+                )
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True,
+                config={"displayModeBar": False},
+                key=f"comparison_growth_{target_year}"
             )
 
             st.caption(
-                "These are model-based 95% prediction intervals from "
-                "a regression trained on winsorized outcomes. "
-                "Future coverage is not guaranteed."
+                "Bars show point estimates, not uncertainty ranges. "
+                "Prediction intervals are available below."
             )
 # TAB 3: Forecasts under user-selected assumptions
 with scenarios:
