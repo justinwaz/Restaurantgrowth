@@ -1160,7 +1160,7 @@ with performance_tab:
     with st.expander("How did we evaluate the models?", expanded=True):
         st.write(
             "**Training:** Models learned relationships using historical "
-            "growth outcomes through 2021."
+            "revenue-growth outcomes from 2004–2021."
         )
 
         st.write(
