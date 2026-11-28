@@ -190,9 +190,10 @@ st.sidebar.caption(
 
 
 # Organize the app into six tabs
-overview, forecast_tab, comparison, scenarios, performance_tab, method = st.tabs([
+overview, forecast_tab, historical_tab, comparison, scenarios, performance_tab, method = st.tabs([
     "Company overview",
     "Forecast",
+    "Historical forecast check",
     "Company comparison",
     "Scenarios",
     "Model performance",
@@ -679,6 +680,166 @@ with forecast_tab:
         "These forecasts use annual inputs, not today's stock price "
         "or the latest quarterly results."
     )
+# Compare historical predictions with known actual outcomes
+with historical_tab:
+    st.subheader(f"Historical forecast check: {company_info['company']}")
+
+    st.write(
+        "Choose a target fiscal year to compare the model's prediction "
+        "with what actually happened."
+    )
+
+    # Load the earlier model, not the final full-sample model
+    with open(BASE_DIR / "historical_model_parameters.json") as file:
+        historical_parameters = json.load(file)
+
+    # Build examples from the selected company's public annual data
+    examples = company_history.sort_values("fiscal_year").copy()
+
+    examples["target_year"] = examples["fiscal_year"].shift(-1)
+    examples["actual_revenue"] = examples["revenue"].shift(-1)
+    examples["outcome_period_end"] = examples["fiscal_period_end"].shift(-1)
+
+    examples["actual_growth"] = (
+        examples["actual_revenue"] / examples["revenue"] - 1
+    )
+
+    # Require consecutive years, valid revenues, and complete inputs
+    valid = (
+        (examples["target_year"] == examples["fiscal_year"] + 1)
+        & (examples["target_year"] > historical_parameters[
+            "last_training_target_year"
+        ])
+        & (examples["revenue"] > 0)
+        & (examples["actual_revenue"] >= 0)
+    )
+
+    examples = examples.loc[valid].dropna(subset=[
+        "revenue_growth",
+        "stock_price_change",
+        "actual_growth"
+    ])
+
+    if examples.empty:
+        st.info(
+            "There are not enough consecutive public annual records "
+            "to create a historical example for this company."
+        )
+
+    else:
+        target_year = st.selectbox(
+            "Year whose growth you want to predict",
+            sorted(examples["target_year"].astype(int).unique()),
+            key=f"historical_year_{ticker}"
+        )
+
+        example = examples.loc[
+            examples["target_year"] == target_year
+        ].iloc[0]
+
+        # Forecast using only the example's input-year variables
+        historical_result = predict_growth(
+            example["revenue_growth"],
+            example["stock_price_change"],
+            historical_parameters
+        )
+
+        predicted = historical_result["predicted_growth"]
+        actual = float(example["actual_growth"])
+        benchmark = float(example["revenue_growth"])
+
+        st.caption(
+            f"Inputs: fiscal {int(example['fiscal_year'])}, "
+            f"ended {pd.Timestamp(example['fiscal_period_end']):%b %d, %Y}. "
+            f"Outcome: fiscal {target_year}, "
+            f"ended {pd.Timestamp(example['outcome_period_end']):%b %d, %Y}."
+        )
+
+        # Show the forecast beside the actual result
+        predicted_col, actual_col, error_col = st.columns(3)
+
+        predicted_col.metric("Predicted growth", f"{predicted:.2%}")
+        actual_col.metric("Actual growth", f"{actual:.2%}")
+        error_col.metric(
+            "Absolute prediction error",
+            f"{abs(predicted - actual) * 100:.2f} percentage points"
+        )
+
+        st.write(
+            f"The model predicted **{predicted:.2%}** growth, "
+            f"while actual revenue grew **{actual:.2%}**."
+        )
+
+        # Compare predicted and actual dollar revenues
+        predicted_revenue = float(example["revenue"]) * (1 + predicted)
+
+        revenue_comparison = pd.DataFrame({
+            "Measure": ["Predicted revenue", "Actual revenue"],
+            "Revenue": [
+                predicted_revenue,
+                float(example["actual_revenue"])
+            ]
+        })
+
+        st.dataframe(
+            revenue_comparison.style.format({
+                "Revenue": "${:,.0f}"
+            }),
+            hide_index=True
+        )
+
+        # Display uncertainty and whether the outcome fell inside it
+        lower = historical_result["lower_growth"]
+        upper = historical_result["upper_growth"]
+        inside = lower <= actual <= upper
+
+        st.write(
+            f"**Model-based 95% prediction interval:** "
+            f"{lower:.2%} to {upper:.2%}."
+        )
+
+        st.write(
+            f"The actual outcome fell "
+            f"**{'inside' if inside else 'outside'}** this interval."
+        )
+
+        st.caption(
+            "Intervals come from a model trained on winsorized outcomes. "
+            "An outcome inside a wide interval does not necessarily "
+            "mean the point prediction was close."
+        )
+
+        st.markdown("#### Compare with repeating current growth")
+
+        benchmark_error = abs(benchmark - actual) * 100
+
+        st.write(
+            f"Benchmark prediction: **{benchmark:.2%}**. "
+            f"Benchmark absolute error: **{benchmark_error:.2f} "
+            "percentage points**."
+        )
+
+        with st.expander("Inputs used for this historical example"):
+            st.write(
+                f"Current revenue growth: "
+                f"**{example['revenue_growth']:.2%}**"
+            )
+            st.write(
+                f"Stock-price change: "
+                f"**{example['stock_price_change']:.2%}**"
+            )
+            st.write(
+                f"Inputs capped: "
+                f"**{'Yes' if historical_result['inputs_capped'] else 'No'}**"
+            )
+
+        st.caption(
+            "Retrospective demonstration using current public-data "
+            "snapshots and a model trained on outcomes through 2021. "
+            "These are not forecasts recorded at the historical dates. "
+            "Some years overlap the model-selection period, so this "
+            "is not an independent final test."
+        )
 #Tab 2.5
 # Company comparison tab
 with comparison:
