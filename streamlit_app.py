@@ -611,11 +611,14 @@ with forecast_tab:
     )
 
     st.write(
-        "This interval describes uncertainty around an individual "
-        "company's next-year growth. Under the model's assumptions, "
-        "intervals constructed this way aim to contain about 95% "
-        "of future outcomes."
+        "If the model's assumptions hold, next year's growth should land "
+        "inside this range about 95% of the time."
     )
+    st.caption(  
+        "The range is wide because restaurant revenue growth is hard "
+            "to predict, and it includes both declines and strong growth. "
+            "Treat the point forecast as a rough estimate, not a precise "
+            "prediction."
 
     st.write(
         f"Applied to the current revenue base, the bounds correspond to "
