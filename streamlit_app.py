@@ -619,7 +619,7 @@ with forecast_tab:
             "to predict, and it includes both declines and strong growth. "
             "Treat the point forecast as a rough estimate, not a precise "
             "prediction."
-
+    )
     st.write(
         f"Applied to the current revenue base, the bounds correspond to "
         f"**${revenue * (1 + lower) / 1_000_000_000:.2f} billion "
